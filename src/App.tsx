@@ -1,59 +1,47 @@
-import {useEffect,useState, type FormEvent, type ReactNode} from 'react';
-import type {Session, SupabaseClient} from '@supabase/supabase-js';
-import {Check,CheckCircle2,ListTodo,Plus,Folder,LogOut,Pencil,Trash2,X,ArrowRight,RefreshCw,ShieldCheck} from 'lucide-react';
+import {useEffect, useState} from 'react';
+import type {Session} from '@supabase/supabase-js';
 import {supabase} from './supabase';
-import {authError,cleanText,openCount,visibleTasks,type Filter,type TaskList,type Task} from './model';
+import {Auth} from './auth/AuthScreen';
+import {Workspace} from './workspace/Workspace';
+import {ToastProvider} from './ui/Toast';
+import {LogoMark} from './ui/Logo';
 
-function Brand(){return <div className="flex items-center gap-3"><span className="rounded-xl bg-teal p-2.5 text-white"><ListTodo size={24}/></span><div><div className="text-xl font-extrabold tracking-tight">NeoTask<span className="text-teal">.</span></div><div className="text-xs text-slate-500 font-medium">TEAM NEO</div></div></div>}
-function Alert({children}:{children:ReactNode}){return <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{children}</div>}
-export function Auth({client}:{client:SupabaseClient}) {
- const [signup,setSignup]=useState(false),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState(''),[note,setNote]=useState(''),[busy,setBusy]=useState(false);
- async function submit(e:FormEvent){e.preventDefault();setError('');setNote('');
- if(!email.trim()||!password){setError('Enter your email and password.');return;}
- if(signup&&password.length<8){setError('Choose a password with at least 8 characters.');return;}
- setBusy(true);try{
- const {data,error:err}=signup?await client.auth.signUp({email:email.trim(),password}):await client.auth.signInWithPassword({email:email.trim(),password});
- if(err)throw err;
- if(signup&&!data.session){setNote('If registration is available for this email, check your inbox to confirm your account. If you already registered, sign in instead.');}
- }catch(err){setError(authError(err as {message:string;code?:string}));}finally{setBusy(false);}
- }
- return <main className="min-h-screen bg-mist grid lg:grid-cols-2">
- <section className="p-8 lg:p-16 flex flex-col justify-between bg-ink text-white rounded-none lg:rounded-r-[3rem]"><div className="flex items-center gap-3 font-bold"><ListTodo size={30}/> NeoTask / TEAM NEO</div><div className="py-10 lg:py-24 max-w-xl"><div className="text-emerald-300 text-sm font-semibold">YOUR PERSONAL WORKSPACE</div><h1 className="text-4xl lg:text-6xl font-bold tracking-tight leading-tight mt-5">Make space for what matters.</h1><p className="text-lg text-emerald-100/80 mt-5">Organise your lists, manage your tasks and make steady progress, wherever you are.</p><div className="mt-8 max-w-sm rounded-2xl bg-white/10 p-5 space-y-4"><div className="flex items-center gap-3"><CheckCircle2 className="text-emerald-300"/> Create a list for anything</div><div className="flex items-center gap-3"><CheckCircle2 className="text-emerald-300"/> Track your progress</div><div className="flex items-center gap-3"><ShieldCheck className="text-emerald-300"/> Keep your workspace private</div></div></div><div className="text-sm text-emerald-100/70">ATF Warm-Up Exercise</div></section>
- <section className="flex justify-center items-center p-6 lg:p-14"><div className="w-full max-w-md bg-white p-7 sm:p-10 rounded-3xl shadow-sm border border-slate-200"><Brand/><h2 className="text-3xl font-bold mt-9">{signup?'Create your account':'Welcome back'}</h2><p className="text-slate-500 mt-2">{signup?'Start organising your day.':'Sign in to your workspace.'}</p>
- <form noValidate onSubmit={submit} className="mt-7 space-y-4"><label className="block font-medium text-sm">Email address<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" className="field mt-1"/></label><label className="block font-medium text-sm">Password<input type="password" autoComplete={signup?'new-password':'current-password'} value={password} onChange={e=>setPassword(e.target.value)} placeholder={signup?'At least 8 characters':'Enter your password'} className="field mt-1"/></label>
- {error&&<Alert>{error}</Alert>}{note&&<p role="status" className="bg-mist rounded-xl p-3 text-sm">{note}</p>}
- <button className="primary w-full justify-center" disabled={busy}>{busy?'Please wait…':signup?'Create account':'Sign in'}<ArrowRight size={18}/></button></form>
- <p className="mt-6 text-sm text-slate-600">{signup?'Already have an account?':'New to NeoTask?'} <button className="text-teal font-bold underline underline-offset-4" onClick={()=>{setSignup(!signup);setError('');setNote('')}}>{signup?'Sign in':'Create account'}</button></p></div></section></main>
-}
-function Workspace({client,session}:{client:SupabaseClient;session:Session}){
- const [lists,setLists]=useState<TaskList[]>([]),[selected,setSelected]=useState(''),[filter,setFilter]=useState<Filter>('all'),[listName,setListName]=useState(''),[taskText,setTaskText]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[dialog,setDialog]=useState<{kind:'rename'|'delete'|'edit';id:string;text:string}|null>(null);
- const active=lists.find(l=>l.id===selected)??lists[0]; const all=lists.flatMap(l=>l.tasks);const done=all.length-openCount(all);
- async function refresh(){const {data,error}=await client.from('lists').select('id,user_id,name,created_at,tasks(id,list_id,text,done,created_at)').order('created_at').order('created_at',{referencedTable:'tasks'});if(error)throw error;setLists((data??[]) as TaskList[]);}
- useEffect(()=>{let live=true;setLoading(true);client.from('lists').select('id,user_id,name,created_at,tasks(id,list_id,text,done,created_at)').order('created_at').order('created_at',{referencedTable:'tasks'}).then(({data,error})=>{if(!live)return;if(error)setError(error.message);else setLists((data??[]) as TaskList[]);setLoading(false);});return()=>{live=false;}},[client,session.user.id]);
- async function act(fn:()=>Promise<void>){setBusy(true);setError('');try{await fn();await refresh();}catch(e){setError((e as Error).message||'Something went wrong. Please try again.');}finally{setBusy(false);}}
- const must=(result:{error:unknown})=>{if(result.error)throw result.error;};
- async function createList(e:FormEvent){e.preventDefault();await act(async()=>{const name=cleanText(listName,100,'List name');const {data,error}=await client.from('lists').insert({name,user_id:session.user.id}).select('id').single();if(error)throw error;setSelected(data.id);setListName('');setFilter('all');});}
- async function createTask(e:FormEvent){e.preventDefault();if(!active)return;await act(async()=>{must(await client.from('tasks').insert({list_id:active.id,text:cleanText(taskText,500,'Task')}));setTaskText('');setFilter('all');});}
- async function toggle(t:Task){await act(async()=>{must(await client.from('tasks').update({done:!t.done}).eq('id',t.id).select('id').single());});}
- async function deleteTask(t:Task){await act(async()=>{must(await client.from('tasks').delete().eq('id',t.id).select('id').single());});}
- async function saveDialog(e:FormEvent){e.preventDefault();if(!dialog)return;await act(async()=>{if(dialog.kind==='delete'){must(await client.from('lists').delete().eq('id',dialog.id).select('id').single());setSelected('');}else if(dialog.kind==='rename'){must(await client.from('lists').update({name:cleanText(dialog.text,100,'List name')}).eq('id',dialog.id).select('id').single());}else{must(await client.from('tasks').update({text:cleanText(dialog.text,500,'Task')}).eq('id',dialog.id).select('id').single());}setDialog(null);});}
- return <main className="min-h-screen bg-[#f5f8f7]"><header className="bg-white border-b border-slate-200"><div className="max-w-7xl mx-auto px-4 sm:px-8 py-4 flex items-center justify-between gap-3"><Brand/><div className="flex items-center gap-3 min-w-0"><span className="hidden sm:block truncate max-w-56 text-sm text-slate-500">{session.user.email}</span><button className="secondary whitespace-nowrap" disabled={busy} onClick={async()=>{setBusy(true);const {error}=await client.auth.signOut();if(error){setError(error.message);setBusy(false);}}}><LogOut size={16}/> Sign out</button></div></div></header>
- <div className="max-w-7xl mx-auto px-4 sm:px-8 py-8"><div className="flex justify-between items-start gap-3 mb-6"><div><p className="text-teal font-semibold text-sm">My workspace</p><h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight mt-1">Your tasks, in order.</h1></div><button className="secondary" disabled={busy||loading} onClick={()=>act(async()=>{})}><RefreshCw size={16}/><span className="hidden sm:inline">Refresh</span></button></div>
- <section className="grid grid-cols-3 gap-2 sm:gap-4 mb-7">{[['Lists',lists.length],['Open tasks',openCount(all)],['Completed',done]].map(([label,n])=><div key={label} className="panel p-3 sm:p-5"><p className="text-xs sm:text-sm text-slate-500">{label}</p><div className="text-2xl sm:text-4xl font-bold mt-2">{loading?'—':n}</div></div>)}</section>
- {error&&<div className="mb-4"><Alert>{error}</Alert></div>}
- <div className="grid lg:grid-cols-[300px_1fr] gap-5"><aside className="panel p-5 self-start"><h2 className="font-bold text-lg mb-4">My lists</h2><div className="space-y-2">{lists.map(l=><button key={l.id} onClick={()=>{setSelected(l.id);setFilter('all');setTaskText('')}} className={'w-full flex items-center text-left gap-3 p-3 rounded-xl border '+(active?.id===l.id?'border-teal bg-mist text-teal':'border-transparent hover:bg-slate-50')} aria-current={active?.id===l.id?'true':undefined}><Folder size={18} className="shrink-0"/><span className="flex-1 break-all font-medium">{l.name}</span><span className="text-xs shrink-0 rounded-full bg-white px-2 py-1 border border-slate-200">{openCount(l.tasks)}</span></button>)}</div><form onSubmit={createList} className="mt-5 space-y-2"><label htmlFor="new-list" className="text-sm font-medium">New list</label><input id="new-list" className="field" placeholder="e.g. Personal" value={listName} onChange={e=>setListName(e.target.value)} maxLength={100}/><button className="primary w-full justify-center" disabled={busy||loading}><Plus size={18}/> Create list</button></form></aside>
- <section className="panel p-5 sm:p-7 min-h-[360px]">{loading?<p role="status">Loading your workspace…</p>:active?<><div className="flex items-start justify-between gap-2 mb-6"><div className="min-w-0"><h2 className="text-2xl font-bold break-all">{active.name}</h2><p className="text-sm text-slate-500 mt-1">{openCount(active.tasks)} open · {active.tasks.length-openCount(active.tasks)} completed</p></div><div className="flex gap-1"><button className="icon-btn" aria-label="Rename list" disabled={busy} onClick={()=>setDialog({kind:'rename',id:active.id,text:active.name})}><Pencil size={18}/></button><button className="icon-btn text-rose-600" aria-label="Delete list" disabled={busy} onClick={()=>setDialog({kind:'delete',id:active.id,text:active.name})}><Trash2 size={18}/></button></div></div>
- <form className="flex gap-2 mb-5" onSubmit={createTask}><label className="sr-only" htmlFor="new-task">New task</label><input id="new-task" placeholder="Add a task…" className="field min-w-0 flex-1" value={taskText} onChange={e=>setTaskText(e.target.value)} maxLength={500}/><button className="primary shrink-0" disabled={busy}><Plus size={18}/> Add</button></form>
- <div className="flex items-center gap-2 border-b border-slate-200 pb-3 mb-1">{(['all','open','done'] as const).map(f=><button key={f} aria-pressed={filter===f} onClick={()=>setFilter(f)} className={'rounded-lg px-4 py-2 capitalize text-sm font-semibold '+(filter===f?'bg-mist text-teal':'text-slate-500 hover:bg-slate-100')}>{f}</button>)}</div>
- {visibleTasks(active.tasks,filter).map(t=><div className="group flex items-center gap-2 sm:gap-3 py-3 border-b border-slate-100" key={t.id}><label className="flex flex-1 min-w-0 items-start gap-3 cursor-pointer"><input type="checkbox" className="mt-1 size-5 shrink-0 accent-teal" checked={t.done} disabled={busy} onChange={()=>toggle(t)}/><span className={'break-words min-w-0 '+(t.done?'line-through text-slate-400':'text-ink')}>{t.text}</span></label><button className="icon-btn" aria-label={'Edit task: '+t.text} disabled={busy} onClick={()=>setDialog({kind:'edit',id:t.id,text:t.text})}><Pencil size={16}/></button><button className="icon-btn text-rose-600" aria-label={'Delete task: '+t.text} disabled={busy} onClick={()=>deleteTask(t)}><Trash2 size={16}/></button></div>)}
- {visibleTasks(active.tasks,filter).length===0&&<div className="text-center py-12 text-slate-500"><CheckCircle2 className="mx-auto mb-3 text-teal" size={36}/><p>{active.tasks.length?'No tasks match this filter.':'Add your first task to get started.'}</p></div>}
- </>:<div className="grid place-items-center text-center h-full py-16"><div><ListTodo className="mx-auto text-teal mb-4" size={44}/><h2 className="font-bold text-xl">Create your first list</h2><p className="mt-2 text-slate-500">Use the New list form to organise your tasks.</p></div></div>}</section></div><footer className="mt-8 text-sm text-slate-500">NeoTask · Built for TEAM NEO's ATF warm-up exercise</footer></div>
- {dialog&&<div className="fixed inset-0 bg-ink/50 flex items-center justify-center p-4 z-50" onKeyDown={e=>{if(e.key==='Escape'&&!busy)setDialog(null)}}><form role="dialog" aria-modal="true" aria-labelledby="dialog-title" onSubmit={saveDialog} className="panel p-6 w-full max-w-md"><div className="flex items-center justify-between mb-4"><h2 id="dialog-title" className="font-bold text-xl">{dialog.kind==='delete'?'Delete list?':dialog.kind==='rename'?'Rename list':'Edit task'}</h2><button type="button" className="icon-btn" disabled={busy} aria-label="Close dialog" onClick={()=>setDialog(null)}><X/></button></div>{dialog.kind==='delete'?<p className="break-words">Delete “{dialog.text}” and all of its tasks? This cannot be undone.</p>:<label className="text-sm font-medium">{dialog.kind==='rename'?'List name':'Task text'}<input className="field mt-2" autoFocus value={dialog.text} maxLength={dialog.kind==='rename'?100:500} onChange={e=>setDialog({...dialog,text:e.target.value})}/></label>}{error&&<div className="mt-3"><Alert>{error}</Alert></div>}<div className="flex justify-end gap-2 mt-5"><button type="button" className="secondary" disabled={busy} onClick={()=>setDialog(null)}>Cancel</button><button className={dialog.kind==='delete'?'danger':'primary'} disabled={busy}>{dialog.kind==='delete'?<Trash2 size={16}/>:<Check size={16}/>} {dialog.kind==='delete'?'Delete list':'Save'}</button></div></form></div>}</main>
-}
-export default function App(){
- const [session,setSession]=useState<Session|null|undefined>(undefined);
- useEffect(()=>{if(!supabase)return;const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,s)=>setSession(s));return ()=>subscription.unsubscribe();},[]);
- if(!supabase)return <main className="min-h-screen flex items-center justify-center bg-mist p-5"><div className="panel max-w-lg p-8"><Brand/><h1 className="text-2xl font-bold mt-6">Connect your Supabase project</h1><p className="mt-3 text-slate-600">NeoTask requires a configured database and authentication service. Follow the README to set the public project URL and publishable key, then restart or redeploy.</p></div></main>;
- if(session===undefined)return <main className="min-h-screen grid place-items-center"><p role="status">Loading NeoTask…</p></main>;
- return session?<Workspace key={session.user.id} client={supabase} session={session}/>:<Auth client={supabase}/>;
+export {Auth};
+
+export default function App() {
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (!supabase) return;
+    const {data: {subscription}} = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    return () => subscription.unsubscribe();
+  }, []);
+
+  if (!supabase) {
+    return (
+      <main className="grid min-h-dvh place-items-center bg-canvas p-5">
+        <div className="max-w-md rounded-[20px] bg-surface p-8 shadow-card">
+          <LogoMark className="size-12" />
+          <h1 className="mt-5 text-title2">Connect your Supabase project</h1>
+          <p className="mt-2 text-secondary">NeoTask needs a database and sign-in service. Set the project URL and publishable key described in the README, then restart or redeploy.</p>
+        </div>
+      </main>
+    );
+  }
+
+  if (session === undefined) {
+    return (
+      <main className="grid min-h-dvh place-items-center bg-canvas" aria-busy="true">
+        <LogoMark className="size-12 animate-pulse" />
+        <span className="sr-only" role="status">Loading NeoTask…</span>
+      </main>
+    );
+  }
+
+  return (
+    <ToastProvider>
+      {/* Keyed by user so nothing from one account survives a sign-out into another. */}
+      {session ? <Workspace key={session.user.id} client={supabase} session={session} /> : <Auth client={supabase} />}
+    </ToastProvider>
+  );
 }

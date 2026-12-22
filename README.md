@@ -1,78 +1,118 @@
-# NeoTask — TEAM NEO
+# NeoTask
 
-A responsive personal to-do list for the ATF Warm-Up Exercise. Users create an account, sign in, organise private lists, add/edit/complete/reopen/delete tasks, filter tasks and view open counts. All list and task data resides in PostgreSQL, not browser storage. The browser stores the Supabase session so a refresh retains access until logout/expiry, and another device can sign into the same account.
+A calm, private to-do list. Sign up, create lists, add tasks and tick them off on any device. Every list and task is stored in PostgreSQL and protected by row-level security, so each person only ever sees their own data.
+
+**Live app:** https://neo-task.vercel.app
+**Repository:** https://github.com/sm-boat/NeoTask
+
+## What's included
+
+**Accounts**
+- Sign up with your name, email and password, with password confirmation and email-format checks before anything is sent. The overview greets you by name, and you can change it in Settings.
+- Clear messages for empty fields, a wrong password, an existing account and an unconfirmed email.
+- The session survives a refresh and lasts until you sign out or it expires.
+- Signing out clears all list data from the page. Signed-out visitors only ever see the sign-in screen.
+
+**Lists**
+- Create, rename and delete lists. Deleting asks for confirmation and says how many tasks go with it.
+- The overview shows overall progress as a ring, open and completed totals, a chart of tasks added this week, the tasks waiting longest, and a card for every list with its next open tasks.
+- On wide screens a list opens with a details panel: progress, a 7-day chart, when the list was created, its oldest open task, and the list actions. The panel can be hidden from the toolbar.
+- The sidebar shows each list with its progress and open count. On a phone, lists open from the title bar.
+- The selected list is kept in the address (`?list=…`), so refresh and the back button keep your place.
+
+**Tasks**
+- Add a task with Return or the Add button. Edit it in place: double-click the text or use the pencil, then Return saves and Escape cancels.
+- Tick a task to complete it and tick again to reopen it. Completed tasks are struck through and moved to a separate, collapsible Completed section below open tasks.
+- Delete a task and undo it from the message that appears for 5 seconds, or clear all completed tasks in a list after a confirmation.
+- Filter by All, Open or Done, with counts.
+
+**Feel**
+- Changes appear immediately. If the server rejects one, it is undone and a message explains why, so the screen never shows something that wasn't saved.
+- Only the row being changed is busy, not the whole page, and double clicks can't send the same change twice.
+- Light by default, with a dark mode switch in the toolbar and a Light / Dark / Automatic choice in Settings. The choice is remembered and applied before the page draws, so there is no flash.
+- Search with ⌘K (Ctrl+K on Windows): jump to any list or task, or run an action such as New list or Sign out. `/` jumps to the add-task field and `N` starts a new list.
+- Works with the keyboard throughout: dialogs trap focus, close with Escape and return focus to where you were. Icon buttons have screen-reader labels, and motion and translucency respect the system's reduce-motion and reduce-transparency settings.
 
 ## Stack and hosting
 
-React, TypeScript, Vite, Tailwind CSS, Lucide icons, Supabase Auth and PostgreSQL with row-level security (RLS). Proposed hosting: Vercel (HTTPS static frontend); Supabase hosts authentication and database. GitHub Actions runs unit tests and the production build. No AI integration is needed.
+| Part | Choice |
+| --- | --- |
+| Front end | React 19, TypeScript, Vite, Tailwind CSS, Lucide icons. Type uses the system font (SF Pro on Apple devices), with Inter bundled for other platforms. |
+| Auth and database | Supabase Auth (email and password) and Supabase PostgreSQL with row-level security |
+| Hosting | Vercel (static build served over HTTPS) |
+| Tests | Vitest, Testing Library, PGlite (a real PostgreSQL in the test process) |
+| CI | GitHub Actions runs the tests and a production build on every push and pull request |
 
-**Status:** source implementation is supplied; no live Supabase project, Vercel deployment, GitHub remote or judge account has been configured by the creator. The app intentionally displays a setup screen rather than pretending to authenticate without credentials.
+There is no custom server. The browser talks to Supabase with the public (publishable) key, and the database decides what each signed-in user may read or change.
 
-## 1. Create the backend
+## How the data is protected
 
-1. Create a fresh project in [Supabase](https://supabase.com/dashboard).
-2. In SQL Editor, open and run the complete contents of `supabase/migrations/001_neotask.sql` once. This creates tables, indexes, grants, constraints and RLS policies.
-3. In Authentication settings, enable email/password sign-in and sign-up. Set minimum password length to 8 or higher. By default use email confirmation with a configured mail provider and site URL. In this mode Supabase can intentionally return an ambiguous success for duplicate email signup, to avoid account enumeration; NeoTask explains the possible existing-account case. If strict explicit duplicate-account error is mandatory for this isolated ATF demo, discuss the enumeration/verification trade-off with the team and configure email confirmation off in the dedicated demo project only. Verify the duplicate sign-up behavior in the actual project. Do not disable confirmation in a real production deployment merely for a demo.
-4. Copy the project URL and **publishable key** (or legacy anon key) from your project connection/API settings. This public key may be used in the browser; the service-role or secret key must never be used in frontend environment variables, the repository, or Vercel.
-5. Set Auth URL configuration to the local URL initially (http://localhost:5173), and the live HTTPS origin after deployment. Add only the specific allowed redirect URLs needed for development and production.
+- **Passwords** are handled by Supabase Auth and stored hashed. The app's own tables never contain them.
+- **Row-level security** is on for both tables (`supabase/migrations/001_neotask.sql`):
+  - a list can only be read, created, renamed or deleted by its owner;
+  - a task can only be read, added, edited or deleted when its parent list belongs to the signed-in user, and the check runs on both the old and new row, so a task can't be moved into someone else's list.
+- **Nothing relies on the browser.** Changing a list id in the address or replaying a request with another user's ids returns nothing. The app then falls back to the overview.
+- **Secrets stay out of the repository.** `.env*` files are ignored; only the public key is used in the browser. The service-role key is only for the optional local scripts below and must never be put in Vercel or committed.
+- **Headers:** `vercel.json` sets a Content Security Policy (scripts from this site only, network calls only to Supabase), HSTS, `X-Frame-Options: DENY`, `nosniff` and a strict referrer policy.
 
-## 2. Run locally
+## Run it locally
 
-Install Node.js 24.15 or newer in the 24.x release line and npm. From the project root:
+You need Node.js 24 (see `.nvmrc`) and a Supabase project.
+
+1. **Create the database.** In the Supabase dashboard, open SQL Editor and run the whole of `supabase/migrations/001_neotask.sql` once. It creates the `lists` and `tasks` tables, indexes, constraints and row-level security policies.
+2. **Configure sign-in.** Under Authentication, enable email sign-up with a minimum password length of 8. Under URL Configuration, set the Site URL to `http://localhost:5173` for local work, and add your deployed URL to the redirect list when you deploy.
+3. **Set the keys.** Copy the project URL and publishable key from Project Settings → API:
+
+   ```sh
+   cp .env.example .env.local
+   # then edit .env.local:
+   # VITE_SUPABASE_URL=https://<your-project>.supabase.co
+   # VITE_SUPABASE_PUBLISHABLE_KEY=<publishable or anon key>
+   ```
+
+4. **Install and start:**
+
+   ```sh
+   npm ci
+   npm run dev
+   ```
+
+   Open the address Vite prints (usually http://localhost:5173).
+
+Other commands:
 
 ```sh
-npm ci
-cp .env.example .env.local
-# Edit .env.local: enter VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.
-npm run dev
+npm test          # unit, UI and PostgreSQL row-level security tests
+npm run build     # type-check and production build into dist/
+npm run preview   # serve the production build locally
 ```
 
-On Windows PowerShell use `Copy-Item .env.example .env.local`. Visit the localhost URL Vite prints. Registration must use a valid email address, and email confirmation if enabled. A configured mail provider may be needed for public signup. Avoid using real health data; this is a generic task app.
+## Deploy
 
-```sh
-npm test
-npm run build
-npm run preview
-```
+1. Import the repository into Vercel. `vercel.json` already sets the Vite preset, build command, output folder and headers.
+2. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` as environment variables, then deploy.
+3. In Supabase, set the Site URL to the deployed address and add it to the allowed redirect URLs, so confirmation emails link back to the live app.
 
-## 3. Deploy on Vercel
+## Tests
 
-1. Create a repository in TEAM NEO's GitHub organisation/account, add these source files and commit them (including package-lock.json, not .env files). Example: git init; git add .; git commit -m "Initial NeoTask"; then follow GitHub's instructions to add the remote and push.
-2. Sign into [Vercel](https://vercel.com/) and import the repository as a new project. Use Vite preset, root directory matching package.json, npm ci, build command npm run build, output dist. The supplied vercel.json records deployment settings and security headers.
-3. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in project environment variables for the intended environment. Only the public key belongs here.
-4. Deploy and update the Supabase Auth site URL and allowed redirects to the deployed origin. Redeploy if environment variables change.
-5. Verify the public HTTPS link from a signed-out/private/incognito browser and mobile device. Disable any Vercel deployment protection on the intended public judge URL if appropriate. Confirm hosting and database remain active throughout judging.
-6. Do not submit a preview that lacks its backend configuration. Complete the checklists below.
+`npm test` runs 43 tests:
 
-Official references: https://supabase.com/docs/guides/database/postgres/row-level-security ; https://supabase.com/docs/reference/javascript/auth-signup ; https://vercel.com/docs/frameworks/frontend/vite
+- **Model** (19): open counts, open-before-done ordering, progress for empty and full lists, filters, input trimming and limits, email and sign-up form checks, friendly auth and database messages.
+- **Helpers** (7): display names and their email fallback, search matching, the weekly activity counts, "how long ago" wording, and light-by-default appearance.
+- **Sign-in screen** (9, with a mocked Supabase client): empty fields, malformed email, wrong password, mismatched passwords, a missing name, the name being sent with sign-up, duplicate accounts (both when Supabase reports them and when email confirmation hides them), and the "check your inbox" step.
+- **Undo** (2): a deleted task comes back with Undo and is never deleted on the server, and is deleted once the undo window passes.
+- **Row-level security** (6): runs the real migration in PGlite and checks that one user can't read, edit, delete or insert into another's lists and tasks, can't forge ownership or move tasks between owners, and that deleting a list deletes its tasks.
 
-## 4. Create a judge account
+`npm run test:integration` runs the same isolation checks against a real, **disposable** Supabase project. Put its URL, publishable key and service-role key in `.env.test` (see `.env.test.example`); the script creates two throwaway users and removes them afterwards. Don't run it against production.
 
-Use a dedicated non-personal account and random 12+ character password (never shared publicly). Copy .env.test.example to .env.test. Set Supabase URL, public key and the admin service-role key locally on a trusted developer machine. Set JUDGE_EMAIL and JUDGE_PASSWORD. Run:
+## Test account
 
-```sh
-npm run seed:judge
-```
+A judge account with sample lists and a mix of open and completed tasks is provided privately with the submission, not in this repository. To create your own, set `JUDGE_EMAIL`, `JUDGE_PASSWORD` and the Supabase keys in `.env.test` on a trusted machine and run `npm run seed:judge`.
 
-This creates a confirmed user and one list with two open and one completed task. Sign into the live app with those credentials and verify the data. If the email exists, use a fresh demo email or deliberately manage the existing account in the dashboard; the script does not overwrite it. Provide credentials privately in the ATF submission field, not GitHub. Remove .env.test after use or keep in secure local storage. The service-role key bypasses RLS, so never expose it. You may alternatively create a judge account through the deployed app and manually seed tasks, avoiding any service key use.
+## Known issues and limits
 
-## 5. Tests and acceptance checks
-
-- Automated tests: npm test (validation, counts, filters, auth error messages, mocked authentication UI, and actual PostgreSQL migration/RLS tests using PGlite with a local auth.uid shim). These do not replace live Supabase verification.
-- Production typecheck and bundling: npm run build.
-- Real database isolation test: run against a **disposable** Supabase test project with the migration applied. Copy .env.test.example to .env.test and set the three SUPABASE variables; then npm run test:integration. The script makes two disposable confirmed accounts, signs in using public client credentials, tests CRUD, reopening, different sessions, anonymous access, cross-account reads/writes/deletes, task reassignment and owner transfer denial, and cascade deletion; finally attempts account cleanup. It requires a real backend; do not run against production.
-- Manual browser checks: signup with empty fields and duplicate email; wrong password; email confirmation (if enabled); refresh session; logout and verify data disappears; create/rename/delete list (confirm/cancel); add/edit/delete task; mark done/reopen; check open count and filters; use same account in second private browser and refresh to see persisted changes; verify a second user cannot see first user's data; test narrow mobile layout and keyboard navigation.
-- Security: RLS checks ownership on read, insert, update and delete; tasks inherit list ownership. HTTPS provided by hosting. Auth managed by Supabase. Passwords are not stored in app tables. React renders task text as text rather than raw HTML. The public key does not grant unrestricted database access.
-- If a network request fails, the interface reports an error. Refresh to obtain the latest server state; cross-device changes are visible on new login/refresh, not live-pushed.
-
-## Known limitations
-
-Email duplicate responses depend on Supabase Auth security configuration (see above). No password reset, list sharing, live push sync, due dates, offline mode, or custom email service provided. Native browser input is used; full accessibility audit and deployed-browser acceptance testing are still required. The SQL migration and integration script must be verified on your actual Supabase test project.
-
-## ATF submission
-
-- Live HTTPS URL: pending TEAM NEO deployment and verification
-- Repository URL: pending GitHub push and judge access
-- README: included
-- Test account: pending creation and private credential submission
-- Optional three-minute demo: record only after the live checks pass.
+- Email confirmation uses Supabase's built-in mailer unless a custom SMTP provider is configured, and the built-in mailer only sends a few emails an hour.
+- Changes made on another device appear after a refresh. There is no live sync.
+- No password reset, list sharing, due dates or drag-to-reorder yet.
+- Accounts created before names were added are greeted by the first part of their email address until they set a name in Settings.
+- Tasks have no "last updated" time, because the schema only records when they were created.

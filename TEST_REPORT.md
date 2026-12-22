@@ -1,13 +1,35 @@
 # NeoTask verification report
 
-Environment: Node.js 24.24.0, npm 11.21.3.
+Environment: Node.js 22 and 24, npm 10+.
 
-Results:
-- 19/19 automated tests passed (10 validation/model, 3 mocked authentication UI, 6 PostgreSQL RLS tests).
-- The RLS tests execute the actual migration in PGlite with a local auth.uid shim. They verify cross-account isolation, anonymous denial, forged ownership, task reassignment, and cascade deletion. This is not verification of a hosted Supabase deployment.
-- TypeScript typecheck and Vite production builds passed, including a build with placeholder Supabase configuration to compile the full app.
-- Node syntax checks passed for the integration and seed scripts.
-- Live auth, email delivery, hosted data persistence, browser/device acceptance testing, the real Supabase integration tests and judge account creation remain pending.
-- No live URL or GitHub repository has been provisioned.
+## Automated
 
-The application requires a real Supabase project and Vercel/GitHub configuration. Complete README steps and the live acceptance checklist before ATF submission.
+| Suite | Tests | Result |
+| --- | --- | --- |
+| Model: counts, ordering, progress, filters, validation, messages | 19 | Pass |
+| Helpers: names, search, weekly activity, appearance | 7 | Pass |
+| Sign-in screen (mocked Supabase) | 9 | Pass |
+| Undo after delete (mocked Supabase) | 2 | Pass |
+| PostgreSQL row-level security (real migration in PGlite) | 6 | Pass |
+| **Total** | **43** | **Pass** |
+
+`npm run build` (TypeScript check and Vite production build) passes. CI runs both on every push and pull request.
+
+The row-level security tests run the actual migration with a local `auth.uid()` shim. They cover cross-account reads, updates, deletes and inserts, forged ownership, moving tasks between owners, anonymous access and cascade deletion. `npm run test:integration` repeats these checks against a real, disposable Supabase project.
+
+## Manual checks on the deployed app
+
+Run these on the live URL, signed out, in a private window, and on a phone:
+
+- Sign up with empty fields, no name, a malformed email, mismatched passwords and an existing email; confirm each message.
+- After signing in, confirm the overview greets you by name; change the name in Settings and confirm the greeting updates.
+- Sign in with a wrong password, then the right one; refresh and confirm you stay signed in.
+- Create, rename and delete a list (cancel once, confirm once).
+- Add, edit, complete, reopen and delete tasks; check the open count, the progress bar and the Completed section.
+- Delete a task and press Undo; delete another and let the message close, then refresh to confirm it is gone.
+- Filter All, Open and Done; clear completed.
+- Press ⌘K (Ctrl+K), search for a task and press Return to open its list.
+- Switch to dark mode, refresh, and confirm it stays dark; switch back to light.
+- Sign in on a second browser and confirm the same data appears after a refresh.
+- Sign in as a second user and confirm none of the first user's lists appear, including by pasting the first user's `?list=` address.
+- Sign out and confirm no list data remains on screen.
